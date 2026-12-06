@@ -17,7 +17,9 @@ class AccountStatementImport(models.TransientModel):
         try:
             parser = self.env["account.statement.import.camt.parser"]
             _logger.debug("Try parsing with camt.")
-            return parser.parse(data_file)
+            currency, account_number, statements = parser.parse(data_file)
+            self._camt_set_unique_import_id(statements)
+            return currency, account_number, statements
         except ValueError:
             try:
                 with zipfile.ZipFile(BytesIO(data_file)) as data:
@@ -36,3 +38,18 @@ class AccountStatementImport(models.TransientModel):
             # Not a camt file, returning super will call next candidate:
             _logger.debug("Statement file was not a camt file.", exc_info=True)
         return super()._parse_file(data_file)
+
+    def _camt_set_unique_import_id(self, statements):
+        """Give every transaction an id built from the statement id and its position.
+
+        account_statement_import_file skips a transaction whose unique_import_id
+        exists already, and refuses a file of which every transaction was imported
+        before. Without an id, importing the same file twice creates every line
+        twice. The statement id (Stmt/Id) is unique per account at the bank.
+        """
+        for statement in statements:
+            name = statement.get("name")
+            if not name:
+                continue
+            for sequence, transaction in enumerate(statement["transactions"], 1):
+                transaction.setdefault("unique_import_id", f"{name}-{sequence}")

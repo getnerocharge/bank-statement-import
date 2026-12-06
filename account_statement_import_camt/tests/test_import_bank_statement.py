@@ -8,6 +8,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase
 from odoo.tools import BinaryBytes
 from odoo.tools.misc import file_path
@@ -184,6 +185,29 @@ class TestImport(TransactionCase):
                     for line in statement_lines
                 )
             )
+
+    def test_statement_import_twice(self):
+        """The same file a second time is refused, without new lines."""
+        testfile = file_path("account_statement_import_camt/tests/samples/test-camt053")
+        with open(testfile, "rb") as datafile:
+            camt_file = BinaryBytes(datafile.read())
+        wizard_vals = {"statement_filename": "test import", "statement_file": camt_file}
+        self.env["account.statement.import"].create(wizard_vals).import_file_button()
+        lines = self.env["account.bank.statement.line"].search(
+            [("statement_id.name", "=", "1234Test/1")]
+        )
+        self.assertTrue(lines)
+        self.assertEqual(len(set(lines.mapped("unique_import_id"))), len(lines))
+        with self.assertRaises(UserError):
+            self.env["account.statement.import"].create(
+                wizard_vals
+            ).import_file_button()
+        self.assertEqual(
+            self.env["account.bank.statement.line"].search_count(
+                [("statement_id.name", "=", "1234Test/1")]
+            ),
+            len(lines),
+        )
 
     def test_zip_import(self):
         """Test import of multiple statements from zip file."""
